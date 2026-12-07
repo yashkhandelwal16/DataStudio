@@ -24,8 +24,21 @@ def load_dataset(file_path: Optional[str] = None, file_content: Optional[bytes] 
     ext = ext.lower()
 
     if ext == ".csv":
-        # Use 'c' engine for speed and low_memory=False to avoid mixed-type guessing overhead
-        df = pd.read_csv(input_data, engine='c', low_memory=False)
+        # Use 'c' engine for speed. Try UTF-8 first (with BOM support), then
+        # fall back to Latin-1 so common Excel exports do not fail outright.
+        def _read_csv(source):
+            return pd.read_csv(
+                source, engine="c", low_memory=False, encoding="utf-8-sig"
+            )
+
+        try:
+            df = _read_csv(input_data)
+        except UnicodeDecodeError:
+            if hasattr(input_data, "seek"):
+                input_data.seek(0)
+            df = pd.read_csv(
+                input_data, engine="c", low_memory=False, encoding="latin-1"
+            )
     elif ext in (".xlsx", ".xls"):
         try:
             if ext == ".xlsx":
@@ -38,7 +51,10 @@ def load_dataset(file_path: Optional[str] = None, file_content: Optional[bytes] 
                 "Use pip install xlrd>=2.0.1 openpyxl"
             ) from import_err
     elif ext == ".json":
-        df = pd.read_json(input_data)
+        try:
+            df = pd.read_json(input_data)
+        except ValueError as json_err:
+            raise ValueError(f"Could not parse JSON dataset: {json_err}") from json_err
     else:
         raise ValueError(f"Unsupported file type: {ext}")
 

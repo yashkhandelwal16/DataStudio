@@ -20,7 +20,7 @@ Data Studio is a high-performance web application designed for immersive data ex
 | Layer | Technology |
 | :--- | :--- |
 | **Backend** | Flask (Python 3.12+), Flask-Compress, Gunicorn |
-| **Frontend** | Vite 7.3, Node.js, Jinja2, Bootstrap 5.3 |
+| **Frontend** | Jinja2, Bootstrap 5.3, vanilla JavaScript |
 | **Data Processing** | Pandas, NumPy |
 | **Visualization** | Plotly (WebGL Engine) |
 | **Database & Auth** | Supabase (PostgreSQL & Auth) |
@@ -37,11 +37,10 @@ Data Studio is a high-performance web application designed for immersive data ex
 ├── utils/              # Calculation, Insights, and Viz engines
 ├── static/             # CSS design tokens, Theme JS, and assets
 ├── templates/          # Jinja2 HTML templates (Auth, Dashboard, Settings)
-├── src/                # Vite source assets and JS modules
 ├── supabase_setup.sql  # SQL schema for database configuration
 ├── storage_setup.sql   # SQL for Supabase storage bucket policies
 ├── requirements.txt    # Python backend dependencies
-└── package.json        # Frontend tooling dependencies
+└── package.json        # Convenience script that launches the Flask server
 ```
 
 ---
@@ -78,10 +77,8 @@ pip install -r requirements.txt
 ```
 
 ### 4. Frontend Setup
-Install Node dependencies for Vite tooling:
-```bash
-npm install
-```
+No separate frontend build step is required. The app is rendered by Flask
+using Jinja2 templates and the CSS/JS files in `static/`.
 
 ### 5. Environment Configuration
 Create a `.env` file in the root directory and populate it with your credentials:
@@ -93,6 +90,13 @@ SUPABASE_BUCKET="your_storage_bucket_name"
 FLASK_SECRET_KEY="your_random_secret_key"
 ```
 
+If Supabase is unavailable and you only want to explore the app locally, add:
+```env
+LOCAL_DEMO_MODE=true
+```
+This enables a local demo session on the login screen. Leave it unset in
+production.
+
 ### 6. Database & Storage Setup
 - Run the queries in `supabase_setup.sql` in your Supabase SQL Editor to set up the necessary tables and triggers.
 - Run the queries in `storage_setup.sql` to configure the storage bucket policies for file uploads.
@@ -101,17 +105,21 @@ FLASK_SECRET_KEY="your_random_secret_key"
 
 ## 🏃 Running the Application
 
-1.  **Start the Backend**:
-    ```bash
-    python app.py
-    ```
-    The application will typically be available at `http://127.0.0.1:5000`.
+Start the Flask app:
 
-2.  **Start Vite (Development)**:
-    If you are modifying frontend assets in `src/`:
-    ```bash
-    npm run dev
-    ```
+```bash
+python app.py
+```
+
+Or, if you prefer using the npm convenience script:
+
+```bash
+npm run dev
+```
+
+The application is available at **http://127.0.0.1:5000**. There is no separate
+Vite server and no `localhost:5173` frontend — the Flask app serves the real
+project directly.
 
 ---
 

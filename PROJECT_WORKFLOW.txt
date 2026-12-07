@@ -22,8 +22,8 @@ high-performance WebGL rendering engine and AI-driven insights.
   - Secure login, OTP verification, and password recovery systems.
 * CLOUD STORAGE: Supabase Storage API
   - Non-blocking background threading for cloud dataset archival.
-* FRONTEND TOOLING: Vite 7.3 + Node.js
-  - High-performance asset bundling and modern development workflow.
+* FRONTEND: Jinja2 + Bootstrap 5.3
+  - Server-rendered templates with vanilla JavaScript and CSS3.
 * STYLING: CSS3 (Custom Neo-Brutalist Tokens) + Bootstrap 5.3
   - Features glassmorphism, high-contrast palettes, and dark mode support.
 * AI ENGINE: Natural Language Insights (Storytelling Engine)
@@ -80,8 +80,7 @@ STEP 5: IMMERSIVE ANALYSIS
 ├── utils/              # Calculation, Insights, and Viz engines
 ├── static/             # Design tokens, Neo-Brutalist CSS, and Theme JS
 ├── templates/          # Jinja2 HTML templates (Login, Settings, Dashboard)
-├── src/                # Vite source assets and JS modules
-├── package.json        # Frontend dependencies (Vite 7.x)
+├── package.json        # Convenience script that launches the Flask server
 ├── requirements.txt    # Backend dependencies (Flask, Pandas, Supabase)
 ├── Procfile            # Cloud deployment instructions (Render/Heroku)
 ├── .env                # Environment secrets and API credentials
@@ -89,11 +88,14 @@ STEP 5: IMMERSIVE ANALYSIS
 
 6. HOW TO RUN THE PROJECT
 --------------------------------------------------------------------------------
-1. Setup Environments: Install Python 3.12+ and Node.js.
+1. Setup Environment: Install Python 3.12+.
 2. Backend: `pip install -r requirements.txt`
-3. Frontend: `npm install` followed by `npm run dev` (for Vite tools).
-4. Config: Populate `.env` with Supabase and Flask secret keys.
-5. Launch: `python app.py` (Local) or `gunicorn app:app` (Prod).
+3. Config: Populate `.env` with Supabase and Flask secret keys.
+4. Launch: `python app.py` or `npm run dev` (Local) / `gunicorn app:app` (Prod).
+5. Open: http://127.0.0.1:5000
+   - This is the Flask app itself. There is no separate Vite page or port 5173.
+   - For offline local exploration, set `LOCAL_DEMO_MODE=true` in `.env` and
+     use the "Continue in Local Demo Mode" button on the login screen.
 
 ================================================================================
              Made with ❤️ by Yash Khandelwal | © 2025–2026

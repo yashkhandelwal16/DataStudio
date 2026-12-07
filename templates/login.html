@@ -55,6 +55,15 @@
                     {% endif %}
                     {% endwith %}
 
+                    {% if local_demo_mode %}
+                    <div class="neo-box p-3 mb-4"
+                        style="background-color: var(--secondary-yellow); border: 2px solid black; color: black;">
+                        <p class="fw-black text-uppercase small mb-2">Local demo mode is enabled</p>
+                        <p class="small fw-bold mb-3">Supabase is currently unreachable, so you can explore the app with a local demo session.</p>
+                        <a href="{{ url_for('demo_login') }}" class="btn-neo w-100 py-2">Continue in Local Demo Mode ↗</a>
+                    </div>
+                    {% endif %}
+
                     <form action="/login" method="POST">
                         <div class="mb-4">
                             <label class="form-label fw-black text-uppercase">Email Address</label>

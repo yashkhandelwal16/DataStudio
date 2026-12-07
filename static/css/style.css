@@ -785,3 +785,15 @@ body::-webkit-scrollbar-thumb:hover {
     font-size: 0.75rem;
   }
 }
+/* --- DARK MODE / BOOTSTRAP COMPATIBILITY --- */
+[data-theme="dark"] a.text-black {
+  color: var(--text-main) !important;
+}
+
+[data-theme="dark"] .border-dark {
+  border-color: var(--border-color) !important;
+}
+
+[data-theme="dark"] .plotly-chart.bg-white {
+  background-color: var(--bg-card) !important;
+}

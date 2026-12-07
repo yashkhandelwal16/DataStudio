@@ -50,8 +50,10 @@ def generate_text_insights(df: pd.DataFrame) -> list[dict]:
     if numeric_df.empty:
         return []
 
-    for col in numeric_df.columns:
-        col_data = numeric_df[col].dropna()
+    for idx in range(numeric_df.shape[1]):
+        col = numeric_df.columns[idx]
+        # Use iloc so duplicate column names still yield a Series.
+        col_data = pd.to_numeric(numeric_df.iloc[:, idx], errors="coerce").dropna()
         if col_data.empty:
             continue
 

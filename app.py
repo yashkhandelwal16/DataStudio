@@ -103,6 +103,18 @@ app.config["UPLOAD_FOLDER"] = str(UPLOAD_FOLDER)
 app.config["SECRET_KEY"] = os.getenv("FLASK_SECRET_KEY", "change-this-secret-key")
 # Make session last for a long time (1 year)
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=365)
+# Reject oversized uploads early (50 MB).
+app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
+# Optional offline/demo login. Disabled by default; set LOCAL_DEMO_MODE=true
+# in .env when Supabase is not available for local development.
+app.config["LOCAL_DEMO_MODE"] = os.getenv("LOCAL_DEMO_MODE", "").strip().lower() in {
+    "1", "true", "yes", "on"
+}
+
+
+@app.context_processor
+def inject_app_config():
+    return {"local_demo_mode": app.config.get("LOCAL_DEMO_MODE", False)}
 
 # --- AUTH UTILITIES ---
 def refresh_supabase_session():
@@ -134,7 +146,17 @@ def refresh_supabase_session():
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
+        # Local demo sessions never touch Supabase.
+        if session.get("demo_user"):
+            if app.config.get("LOCAL_DEMO_MODE"):
+                return f(*args, **kwargs)
+            session.clear()
+
         if "user" not in session:
+            # In local demo mode, opening the app root should take the user
+            # straight into the working app instead of bouncing to login.
+            if app.config.get("LOCAL_DEMO_MODE") and request.endpoint == "index":
+                return redirect(url_for("demo_login"))
             flash("Please log in to access this page.", "warning")
             return redirect(url_for("login"))
             
@@ -152,6 +174,21 @@ def allowed_file(filename: str) -> bool:
     return ext.lower() in ALLOWED_EXTENSIONS
 
 # --- ROUTES ---
+
+@app.route("/demo-login")
+def demo_login():
+    """Enter a local, offline demo session (only when enabled in .env)."""
+    if not app.config.get("LOCAL_DEMO_MODE"):
+        return redirect(url_for("login"))
+
+    session.clear()
+    session["user"] = "local-demo-user"
+    session["email"] = "demo@local"
+    session["demo_user"] = True
+    session.permanent = True
+    flash("Local demo mode enabled. Supabase authentication is bypassed.", "success")
+    return redirect(url_for("index"))
+
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -173,6 +210,7 @@ def login():
                 session["email"] = email
                 session["access_token"] = response.session.access_token
                 session["refresh_token"] = response.session.refresh_token
+                session.pop("demo_user", None)
                 session.permanent = True
                 flash("Successfully logged in!", "success")
                 return redirect(url_for("index"))
@@ -187,7 +225,10 @@ def login():
                     client = get_supabase(force_new=True)
                     continue  # retry with fresh client
                 # Genuine auth failure or second attempt failed
-                flash(f"Login failed: {str(e)}", "danger")
+                if is_conn_err:
+                    flash("Could not reach the authentication server. Check your internet connection and Supabase settings.", "danger")
+                else:
+                    flash(f"Login failed: {str(e)}", "danger")
                 break
             
     return render_template("login.html")
@@ -213,6 +254,20 @@ def signup():
                         "data": {"full_name": full_name}
                     }
                 })
+                # When email confirmation is disabled Supabase returns a
+                # session immediately. In that case log the user in instead
+                # of showing an OTP screen that will never receive a code.
+                if getattr(response, "session", None):
+                    session["user"] = response.user.id
+                    session["email"] = email
+                    session["access_token"] = response.session.access_token
+                    session["refresh_token"] = response.session.refresh_token
+                    session.pop("demo_user", None)
+                    session.permanent = True
+                    session.pop("signup_email", None)
+                    flash("Account created successfully!", "success")
+                    return redirect(url_for("index"))
+
                 session["signup_email"] = email
                 return render_template("verify_otp.html", signup_email=email)
             except Exception as e:
@@ -225,7 +280,10 @@ def signup():
                     print(f"DEBUG: Auth connection error on attempt 1, reconnecting... ({e})")
                     client = get_supabase(force_new=True)
                     continue
-                flash(f"Signup failed: {str(e)}", "danger")
+                if is_conn_err:
+                    flash("Could not reach the authentication server. Check your internet connection and Supabase settings.", "danger")
+                else:
+                    flash(f"Signup failed: {str(e)}", "danger")
                 break
             
     return render_template("signup.html")
@@ -247,12 +305,18 @@ def verify_otp():
         
         try:
             # Verify the OTP
-            res = supabase.auth.verify_otp({
+            client = get_supabase()
+            if not client:
+                flash("Supabase is not configured. Please check your .env file.", "danger")
+                return redirect(url_for("signup"))
+
+            client.auth.verify_otp({
                 "email": email,
                 "token": otp,
                 "type": "signup"
             })
             
+            session.pop("signup_email", None)
             flash("Identity verified! You can now log in.", "success")
             return redirect(url_for("login"))
         except Exception as e:
@@ -276,7 +340,8 @@ def forgot_password():
     if request.method == "POST":
         email = request.form.get("email")
         
-        if not supabase:
+        client = get_supabase()
+        if not client:
             flash("Supabase is not configured. Please check your .env file.", "danger")
             return redirect(url_for("forgot_password"))
             
@@ -284,7 +349,7 @@ def forgot_password():
             # Send reset email
             # We'll use the current host but redirecting to /reset-password
             redirect_url = url_for('reset_password', _external=True)
-            supabase.auth.reset_password_for_email(email, {"redirect_to": redirect_url})
+            client.auth.reset_password_for_email(email, {"redirect_to": redirect_url})
             flash("If an account exists, a reset link has been sent to your email.", "success")
             return redirect(url_for("login"))
         except Exception as e:
@@ -312,8 +377,13 @@ def reset_password():
 
         try:
             # Set the current session in the client if we have the tokens
-            supabase.auth.set_session(session["access_token"], session.get("refresh_token"))
-            supabase.auth.update_user({"password": new_password})
+            client = get_supabase()
+            if not client:
+                flash("Supabase is not configured. Please check your .env file.", "danger")
+                return redirect(url_for("forgot_password"))
+
+            client.auth.set_session(session["access_token"], session.get("refresh_token"))
+            client.auth.update_user({"password": new_password})
             flash("Password updated successfully! You can now log in.", "success")
             return redirect(url_for("login"))
         except Exception as e:
@@ -323,12 +393,11 @@ def reset_password():
 
 @app.route("/set-session", methods=["POST"])
 def set_session():
-    data = request.json
-    if "access_token" in data:
+    data = request.get_json(silent=True) or {}
+    if isinstance(data, dict) and data.get("access_token"):
         session["access_token"] = data["access_token"]
         session["refresh_token"] = data.get("refresh_token")
-        # Optional: decode token to get user id
-        # session["user"] = ... 
+        session.permanent = True
         return {"status": "ok"}
     return {"status": "error"}, 400
 
@@ -357,6 +426,13 @@ def settings():
 @login_required
 def delete_account():
     user_id = session.get("user")
+
+    # In local demo mode there is no Supabase user to delete.
+    if session.get("demo_user"):
+        session.clear()
+        flash("Local demo session ended.", "success")
+        return redirect(url_for("login"))
+
     if not user_id:
         flash("You must be logged in to delete your account.", "danger")
         return redirect(url_for("login"))
@@ -461,7 +537,7 @@ def index():
             refresh_token = session.get("refresh_token")
 
             # --- SUPABASE STORAGE UPLOAD (Background) ---
-            if supabase:
+            if supabase and not session.get("demo_user"):
                 import threading
                 def upload_to_supabase(content, path, acc_token, ref_token):
                     import time
@@ -620,12 +696,20 @@ def _supabase_keepalive():
     def _ping():
         while True:
             time.sleep(INTERVAL_SECONDS)
+            if not SUPABASE_URL:
+                continue
             try:
-                client = get_supabase()
-                if client:
-                    # A lightweight call — just checks auth is reachable
-                    client.auth.get_session()
-                    print("DEBUG: Supabase keep-alive ping OK.")
+                # get_session() only reads local state, so use the real
+                # auth health endpoint to keep the project awake.
+                import urllib.request
+
+                req = urllib.request.Request(
+                    f"{SUPABASE_URL.rstrip('/')}/auth/v1/health",
+                    headers={"apikey": SUPABASE_KEY or ""},
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    resp.read()
+                print("DEBUG: Supabase keep-alive ping OK.")
             except Exception as e:
                 # On failure, force a fresh client so the next real request
                 # gets a clean connection instead of a stale one

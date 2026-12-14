@@ -38,12 +38,12 @@ os.makedirs(CHART_FOLDER, exist_ok=True)
 
 # Clear local uploads folder on server start to keep deployment storage clean
 if UPLOAD_FOLDER.exists():
-    for f in os.listdir(UPLOAD_FOLDER):
-        file_p = UPLOAD_FOLDER / f
-        if file_p.is_file():
+    for directory, _, filenames in os.walk(UPLOAD_FOLDER):
+        for filename in filenames:
+            file_path = Path(directory) / filename
             try:
-                os.remove(file_p)
-            except:
+                os.remove(file_path)
+            except OSError:
                 pass
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls", ".json"}
@@ -150,6 +150,16 @@ def login_required(f):
 def allowed_file(filename: str) -> bool:
     _, ext = os.path.splitext(filename)
     return ext.lower() in ALLOWED_EXTENSIONS
+
+def user_upload_path(filename: str) -> Path:
+    """Return a local upload path scoped to the authenticated user."""
+    user_id = session.get("user")
+    if not user_id:
+        raise ValueError("An authenticated user is required to access uploads.")
+    safe_filename = secure_filename(filename)
+    if not safe_filename or safe_filename != filename:
+        raise ValueError("The upload filename is invalid.")
+    return UPLOAD_FOLDER / str(user_id) / safe_filename
 
 # --- ROUTES ---
 
@@ -337,7 +347,7 @@ def logout():
     # Cleanup local file before logging out
     filename = session.get("last_filename")
     if filename:
-        local_path = UPLOAD_FOLDER / filename
+        local_path = user_upload_path(filename)
         if local_path.exists():
             try:
                 os.remove(local_path)
@@ -437,7 +447,7 @@ def index():
             # Cleanup previous local file if it exists to save space
             old_filename = session.get("last_filename")
             if old_filename:
-                old_path = UPLOAD_FOLDER / old_filename
+                old_path = user_upload_path(old_filename)
                 if old_path.exists():
                     try:
                         os.remove(old_path)
@@ -447,9 +457,13 @@ def index():
             # Read file bytes
             file_bytes = file.read()
             filename = secure_filename(file.filename)
+            if not filename:
+                flash("The uploaded filename is invalid.", "danger")
+                return redirect(url_for("index"))
             
             # Save file locally for current session processing
-            local_path = UPLOAD_FOLDER / filename
+            local_path = user_upload_path(filename)
+            local_path.parent.mkdir(parents=True, exist_ok=True)
             with open(local_path, "wb") as f:
                 f.write(file_bytes)
             
@@ -514,7 +528,8 @@ def index():
 
                 # Remove daemon=True so the thread completes even if the request finishes quickly
                 # pass tokens explicitly
-                threading.Thread(target=upload_to_supabase, args=(file_bytes, filename, access_token, refresh_token)).start()
+                storage_path = f"{session['user']}/{filename}"
+                threading.Thread(target=upload_to_supabase, args=(file_bytes, storage_path, access_token, refresh_token)).start()
 
             return redirect(url_for("dashboard"))
         except Exception as exc:
@@ -531,14 +546,16 @@ def dashboard():
         flash("No active session found. Please upload a file.", "warning")
         return redirect(url_for("index"))
 
-    local_path = UPLOAD_FOLDER / filename
+    local_path = user_upload_path(filename)
     if not local_path.exists():
         # Cloud Fallback: Try to download from Supabase if local file is missing
         if supabase:
             try:
                 bucket_name = os.getenv("SUPABASE_BUCKET", "upload files")
+                local_path.parent.mkdir(parents=True, exist_ok=True)
+                storage_path = f"{session['user']}/{filename}"
                 with open(local_path, "wb") as f:
-                    res = supabase.storage.from_(bucket_name).download(filename)
+                    res = supabase.storage.from_(bucket_name).download(storage_path)
                     f.write(res)
                 # After download, proceed as normal
             except Exception as e:
@@ -590,7 +607,7 @@ def new_file():
     # Cleanup current local file before starting fresh
     filename = session.get("last_filename")
     if filename:
-        local_path = UPLOAD_FOLDER / filename
+        local_path = user_upload_path(filename)
         if local_path.exists():
             try:
                 os.remove(local_path)
